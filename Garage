@@ -1,0 +1,223 @@
+index.html <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Vehicles</title>
+<style>
+  :root { --bg:#f3f4f6; --card:#ffffff; --text:#111827; --muted:#6b7280; --accent:#2563eb; --line:#e5e7eb; --danger:#dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f1f5f9; --muted:#94a3b8; --accent:#60a5fa; --line:#334155; --danger:#f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:20px 16px 8px; font-size:1.5rem; font-weight:700; }
+  #list { padding:8px 16px 110px; display:flex; flex-direction:column; gap:12px; }
+  .empty { text-align:center; color:var(--muted); margin-top:30vh; }
+  .card { display:flex; gap:14px; align-items:center; background:var(--card); border-radius:16px; padding:12px; cursor:pointer; }
+  .thumb { width:84px; height:84px; border-radius:12px; object-fit:cover; flex-shrink:0; background:var(--line); display:flex; align-items:center; justify-content:center; font-size:2rem; }
+  .name { font-weight:700; font-size:1.05rem; }
+  .details, .odo { color:var(--muted); font-size:0.9rem; margin-top:2px; }
+  .role { color:var(--accent); font-size:0.9rem; margin-top:2px; }
+  #addBtn { position:fixed; right:16px; bottom:20px; border:0; border-radius:16px; padding:16px 20px; font-size:1rem; font-weight:600; background:var(--accent); color:#fff; box-shadow:0 4px 12px rgba(0,0,0,.3); }
+  dialog { border:0; border-radius:20px; padding:20px; width:min(92vw, 420px); background:var(--card); color:var(--text); }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  dialog h2 { margin:0 0 12px; font-size:1.2rem; }
+  .photoRow { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+  .photoRow label { color:var(--accent); font-weight:600; }
+  .field { display:block; margin-bottom:10px; font-size:0.8rem; color:var(--muted); }
+  .field input { display:block; width:100%; margin-top:4px; padding:10px 12px; font-size:1rem; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--text); }
+  .buttons { display:flex; justify-content:flex-end; gap:6px; margin-top:14px; }
+  .buttons button { border:0; background:none; padding:10px 12px; font-size:1rem; font-weight:600; color:var(--accent); }
+  .buttons .danger { color:var(--danger); margin-right:auto; }
+</style>
+</head>
+<body>
+
+<header>My Vehicles</header>
+<div id="list"></div>
+<button id="addBtn">+ Add vehicle</button>
+
+<dialog id="dialog">
+  <form id="form">
+    <h2 id="formTitle">Add vehicle</h2>
+    <div class="photoRow">
+      <div id="preview"></div>
+      <label>
+        <span id="photoLabel">Add photo</span>
+        <input type="file" id="photoInput" accept="image/*" hidden>
+      </label>
+    </div>
+    <label class="field">Name
+      <input id="fName" required autocomplete="off" autocapitalize="words">
+    </label>
+    <label class="field">Year
+      <input id="fYear" inputmode="numeric" maxlength="4" autocomplete="off">
+    </label>
+    <label class="field">Colour
+      <input id="fColour" autocomplete="off" autocapitalize="words">
+    </label>
+    <label class="field">Role (e.g. Daily driver)
+      <input id="fRole" autocomplete="off" autocapitalize="sentences">
+    </label>
+    <label class="field">Odometer (km)
+      <input id="fOdo" inputmode="numeric" maxlength="7" autocomplete="off">
+    </label>
+    <div class="buttons">
+      <button type="button" class="danger" id="deleteBtn">Delete</button>
+      <button type="button" id="cancelBtn">Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const KEY = 'garage.vehicles';
+  const $ = id => document.getElementById(id);
+
+  let vehicles = [];
+  try { vehicles = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+  let editingId = null;
+  let draftPhoto = null;
+
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(vehicles));
+      return true;
+    } catch (e) {
+      alert('Could not save: storage is full. Try removing a photo or two.');
+      return false;
+    }
+  }
+
+  function makeThumb(photo) {
+    if (photo) {
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = photo;
+      img.alt = '';
+      return img;
+    }
+    const box = document.createElement('div');
+    box.className = 'thumb';
+    box.textContent = '🚗';
+    return box;
+  }
+
+  function addLine(parent, className, text) {
+    if (!text) return;
+    const div = document.createElement('div');
+    div.className = className;
+    div.textContent = text;
+    parent.appendChild(div);
+  }
+
+  function render() {
+    const list = $('list');
+    list.innerHTML = '';
+    if (vehicles.length === 0) {
+      addLine(list, 'empty', 'No vehicles yet. Tap "Add vehicle" to begin.');
+      return;
+    }
+    vehicles.forEach(v => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.onclick = () => openForm(v);
+      card.appendChild(makeThumb(v.photo));
+      const info = document.createElement('div');
+      addLine(info, 'name', v.name);
+      addLine(info, 'details', [v.year, v.colour].filter(Boolean).join(' · '));
+      addLine(info, 'role', v.role);
+      if (v.odometer) addLine(info, 'odo', Number(v.odometer).toLocaleString() + ' km');
+      card.appendChild(info);
+      list.appendChild(card);
+    });
+  }
+
+  function showPreview() {
+    $('preview').replaceChildren(makeThumb(draftPhoto));
+    $('photoLabel').textContent = draftPhoto ? 'Change photo' : 'Add photo';
+  }
+
+  function openForm(v) {
+    editingId = v ? v.id : null;
+    draftPhoto = v ? v.photo : null;
+    $('formTitle').textContent = v ? 'Edit vehicle' : 'Add vehicle';
+    $('fName').value = v ? v.name : '';
+    $('fYear').value = v ? v.year : '';
+    $('fColour').value = v ? v.colour : '';
+    $('fRole').value = v ? v.role : '';
+    $('fOdo').value = v ? v.odometer : '';
+    $('deleteBtn').style.display = v ? '' : 'none';
+    $('photoInput').value = '';
+    showPreview();
+    $('dialog').showModal();
+  }
+
+  // Shrinks the chosen picture so it fits comfortably in storage
+  function resizePhoto(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const scale = Math.min(1, 400 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(); };
+      img.src = url;
+    });
+  }
+
+  $('photoInput').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      draftPhoto = await resizePhoto(file);
+      showPreview();
+    } catch (err) {
+      alert('Could not read that picture. Try another one.');
+    }
+  };
+
+  $('form').onsubmit = e => {
+    e.preventDefault();
+    const name = $('fName').value.trim();
+    if (!name) return;
+    const vehicle = {
+      id: editingId || Date.now(),
+      name: name,
+      year: $('fYear').value.replace(/\D/g, ''),
+      colour: $('fColour').value.trim(),
+      role: $('fRole').value.trim(),
+      odometer: $('fOdo').value.replace(/\D/g, ''),
+      photo: draftPhoto
+    };
+    const backup = vehicles.slice();
+    const index = vehicles.findIndex(v => v.id === vehicle.id);
+    if (index >= 0) vehicles[index] = vehicle; else vehicles.push(vehicle);
+    if (!persist()) { vehicles = backup; return; }
+    $('dialog').close();
+    render();
+  };
+
+  $('deleteBtn').onclick = () => {
+    if (!confirm('Delete this vehicle?')) return;
+    vehicles = vehicles.filter(v => v.id !== editingId);
+    persist();
+    $('dialog').close();
+    render();
+  };
+
+  $('cancelBtn').onclick = () => $('dialog').close();
+  $('addBtn').onclick = () => openForm(null);
+
+  render();
+</script>
+</body>
+</html>
